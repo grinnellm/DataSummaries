@@ -107,7 +107,7 @@ options(dplyr.summarise.inform = FALSE, scipen = 50)
 
 # Select region(s): major (HG, PRD, CC, SoG, WCVI); minor (A27, A2W); special
 # (JS, A10); or all (All)
-if (!exists("region")) region <- "WCVI"
+if (!exists("region")) region <- "All"
 
 # Sections to include for sub-stock analyses
 Sec002 <- c(2)
@@ -159,7 +159,7 @@ send2sisca <- FALSE
 makeAnimation <- FALSE
 
 # Grab updated data from SQL databases (takes a few mins)
-get_sql <- list(catch = FALSE, bio = FALSE, spawn = FALSE)
+get_sql <- list(catch = TRUE, bio = TRUE, spawn = TRUE)
 
 # Show genetics samples
 do_genetics <- ifelse(region %in% c("CC", "SoG", "WCVI", "All"), TRUE, FALSE)
@@ -183,26 +183,13 @@ inclSOKBio <- TRUE
 dir_data <- file.path("..", "Data")
 
 # Location of the shapefiles
-# dirShape <- file.path( "\\\\dcbcpbsna01a", "hdata$", "Kristen",
-#    "Herring_Shapefiles" )
 dirShape <- file.path(dir_data, "Polygons")
 
 # Location of privacy data
 dirPriv <- file.path(dir_data, "Privacy")
 
-# # Database connection details
-# db_conn <- list(
-#   driver   = "SQL Server Native Client 11.0",
-#   server   = "DFBCV9TWVASP001\\SQLEXPRESS16",
-#   database = "Herring",
-#   trusted  = "Yes"
-# )
-
-# Database connection details (updated Sept 2025)
-db_conn <- list(
-  driver = "SQL Server", server = "DFBCV9TWVASP003",
-  database = "Herring", uid = "HerringUser", pwd = "H3rr1ngUs3r"
-)
+# Load database connection details
+source("Database.R")
 
 # Input coordinate reference system
 inCRS <- "+proj=longlat +datum=WGS84 +no_defs +ellps=WGS84 +towgs84=0,0,0"
@@ -333,6 +320,11 @@ q <- tribble(
 
 #### Sources #####
 
+# Load database connection details
+data(database_info)
+source("Database.R")
+database_info$herring_conn <- db_conn
+
 # File name for dive transect XY
 diveLoc <- list(
   loc = dir_data,
@@ -348,150 +340,11 @@ codesLoc <- list(
   )
 )
 
-# TODO: Organize these better (all of the *Loc lists) and fix the way they're
-# called in the functions
-# Location and name of the location database and tables
-areaLoc <- list(
-  schema = "Location",
-  tables = list(sections = "Sections", locations = "Location"),
-  columns = list(
-    sections = c("SAR", "Section"),
-    locations = c(
-      "Loc_Code", "Location", "StatArea", "Section", "Bed", "Location_Latitude",
-      "Location_Longitude")
-  )
-)
-
-# Location and name of tables for widths
-widthLoc <- list(
-  schema = "Location",
-  tables = list(
-    region_std = "RegionStd", section_std = "SectionStd", pool_std = "PoolStd"
-  ),
-  columns = list(
-    region_std = c("REGION", "WIDMED"),
-    section_std = c("SECTION", "WIDMED"),
-    pool_std = c("SECTION", "BED", "WIDMED")
-  )
-)
-
 # Location(s) and names of the Sections and land shapefiles
 shapesLoc <- list(
   locSec = file.path(dirShape),
   locLand = file.path(dirShape),
   fns = list(sections = "SectionsIntegrated", land = "GSHHS_h_L1_Alb")
-)
-
-# Location and name of the catch database and tables
-catchLoc <- list(
-  schema = "Catch",
-  tables = list(
-    tCatch = "tCatchData", hCatch = "HailCatch", sokCatch = "SpawnOnKelp"
-  ),
-  columns = list(
-    tCatch = c(
-      "Season", "LocationCode","GearCode", "DisposalCode", "Catch", "Date"
-    ),
-    hCatch = c(
-      "Active", "Season", "Section", "GearCode", "DisposalCode", "CatchTons"
-    ),
-    sokCatch = c(
-      "Season", "Section", "GearCode", "DisposalCode", "ProductLanded"
-    )
-  )
-)
-
-# Location and name of the biological database and tables
-bioLoc <- list(
-  schema = "Biosample",
-  tables = list(samples = "sample", fish = "fish"),
-  columns = list(
-    samples = c(
-      "season", "loc_code", "Set_Longitude", "Set_Latitude", "isamp", "month",
-      "Representative_Set", "source_code", "gear_code"
-    ),
-    fish = c(
-      "season", "isamp", "fish", "len", "wgt", "sex_alpha", "mat_code", "age",
-      "dual_age", "gonad_len", "gonad_wgt"
-    )
-  )
-)
-
-# Location and name of the surface database and tables
-surfLoc <- list(
-  schema = "Spawn",
-  tables = list(surface = "Surface", all_spawn = "AllSpawn"),
-  columns = list(
-    surface = c(
-      "Loc_Code", "Spawn_Number", "Year", "Lay_Grass", "Grass_Percent",
-      "Lay_Rockweed", "Rockweed_Percent", "Lay_Kelp", "Kelp_Percent",
-      "Lay_Brown_Algae", "Brown_Algae_Percent", "Lay_Leafy_Red",
-      "Leafy_Red_Percent", "Lay_Stringy_Red", "Stringy_Red_Percent", "Lay_Rock",
-      "Rock_Percent", "Lay_Other", "Other_Percent", "Intensity"
-    ),
-    all_spawn = c(
-      "Loc_Code", "Spawn_Number", "Width", "Method", "Year", "Length"
-    )
-  )
-)
-
-# Location and name of the macrocystis database and tables
-macroLoc <- list(
-  schema = "Spawn",
-  tables = list(
-    all_spawn = "AllSpawn", plants = "MacPlant", transects = "Mactrans"
-  ),
-  columns = list(
-    all_spawn = c(
-      "Loc_Code", "Spawn_Number", "Length_Macrocystis", "Method", "Year",
-      "Length"
-    ),
-    plants = c("Loc_Code", "Spawn_Number", "Year", "Transect", "Mature"),
-    transects = c(
-      "Loc_Code", "Spawn_Number", "Transect", "Year", "Height", "Width",
-      "Layers"
-    )
-  )
-)
-
-# Location and name of the macrocystis database and tables
-underLoc <- list(
-  schema = "Spawn",
-  tables = list(
-    all_spawn = "AllSpawn", alg_trans = "VegTrans", stations = "Stations",
-    algae = "vegetation"
-  ),
-  columns = list(
-    all_spawn = c(
-      "Loc_Code", "Spawn_Number", "Length_Vegetation", "Method", "Year", 
-      "Length"
-    ),
-    alg_trans = c(
-      "Year", "Loc_Code", "Spawn_Number", "Quadrat_Size", "Width_Recorded",
-      "Transect"
-    ),
-    stations = c(
-      "Loc_Code", "Spawn_Number", "Layers_Bottom", "Year", "Percent_Bottom",
-      "Transect", "Station"
-    ),
-    algae = c(
-      "Loc_Code", "Spawn_Number", "Type_Vegetation", "Layers_Vegetation",
-      "Year", "Percent_Vegetation", "Transect", "Station"
-    )
-  )
-)
-
-# Location and name of the all spawn tables
-allLoc <- list(
-  schema = "Spawn",
-  tables = list(all_spawn = "Allspawn", stations = "Stations"),
-  columns = list(
-    all_spawn = c(
-      "Loc_Code", "Spawn_Number", "Start", "[End]", "Method", "Year", "Length",
-      "Width"
-    ),
-    stations = c("Loc_Code", "Spawn_Number", "Depth", "Year")
-  )
 )
 
 # Location and name of catch and harvest privacy data
@@ -666,13 +519,14 @@ tGroup <- read_csv(
 
 # Load herring areas
 areas <- load_area_data(
-  db = db_conn, where = areaLoc, reg = region, sec_sub = sectionSub,
-  groups = tGroup
+  db = database_info$herring_conn, where = database_info$area_loc,
+  reg = region, sec_sub = sectionSub, groups = tGroup
 )
 
 # Load herring areas (all)
 all_areas <- load_area_data(
-  db = db_conn, where = areaLoc, reg = "All", groups = tGroup, quiet = TRUE
+  db = database_info$herring_conn, where = database_info$area_loc,
+  reg = "All", groups = tGroup, quiet = TRUE
 )
 
 # Use herring sections from SpawnIndex package
@@ -695,7 +549,7 @@ reg_bbox <- shapes$regions %>%
 reg_bbox_small <- shapes$regions %>%
   st_buffer(dist = 5000) %>%
   st_bbox()
-  
+
 # X:Y ratio for plots
 reg_ratio_small <- (reg_bbox_small$ymax - reg_bbox_small$ymin) /
   (reg_bbox_small$xmax - reg_bbox_small$xmin)
@@ -716,7 +570,7 @@ bc_ratio_small <- (bc_bbox_small$ymax - bc_bbox_small$ymin) /
   (bc_bbox_small$xmax - bc_bbox_small$xmin)
 
 bc_coast <- ne_countries(
-  scale = "large", returnclass = "sf", 
+  scale = "large", returnclass = "sf",
   country = c("Canada", "United States of America")
 ) %>%
   select(geometry) %>%
@@ -737,7 +591,9 @@ reg_coast <- st_read(dsn = file.path("..", "Data", "Polygons"),
 #   st_crop(y = reg_bbox)
 
 # Load median widths to correct surface spawns
-barWidth <- load_width(db = db_conn, where = widthLoc, a = areas)
+barWidth <- load_width(
+  db = database_info$herring_conn, where = database_info$width_loc, a = areas
+)
 
 # Load raw catch data, and some light wrangling
 LoadCatchData <- function(db, where, area_table) {
@@ -755,8 +611,8 @@ LoadCatchData <- function(db, where, area_table) {
                    pwd = db$pwd)
   # SQL query
   sql_t <- paste(
-    "SELECT", paste(where$columns$tCatch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$tCatch, sep = ".")
+    "SELECT", paste(where$columns$tab_catch, collapse = ", "),
+    "FROM", paste(where$schema, where$tables$tab_catch, sep = ".")
   )
   # Access the tCatch worksheet
   tCatch <- dbGetQuery(conn = cnn, statement = sql_t)
@@ -785,8 +641,8 @@ LoadCatchData <- function(db, where, area_table) {
     ungroup()
   # SQL query
   sql_h <- paste(
-    "SELECT", paste(where$columns$hCatch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$hCatch, sep = ".")
+    "SELECT", paste(where$columns$hail_catch, collapse = ", "),
+    "FROM", paste(where$schema, where$tables$hail_catch, sep = ".")
   )
   # Access the hail worksheet
   hCatch <- dbGetQuery(conn = cnn, statement = sql_h)
@@ -807,8 +663,8 @@ LoadCatchData <- function(db, where, area_table) {
     ungroup()
   # SQL query
   sql_sok <- paste(
-    "SELECT", paste(where$columns$sokCatch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$sokCatch, sep = ".")
+    "SELECT", paste(where$columns$sok_catch, collapse = ", "),
+    "FROM", paste(where$schema, where$tables$sok_catch, sep = ".")
   )
   # Access the sok worksheet
   sokCatch <- dbGetQuery(conn = cnn, statement = sql_sok)
@@ -868,7 +724,8 @@ LoadCatchData <- function(db, where, area_table) {
 if(!file.exists(here("..", "Data", "Raw", "CatchRaw.rds")) | get_sql$catch) {
   # Update raw catch data
   catchRaw <- LoadCatchData(
-    db = db_conn, where = catchLoc, area_table = all_areas
+    db = database_info$herring_conn, where = database_info$catch_loc,
+    area_table = all_areas
   ) %>%
     filter(Section %in% areas$Section)
 } else { # Otherwise, use saved data
@@ -1050,7 +907,8 @@ LoadBioData <- function(db, where, area_table, XY) {
 if(!file.exists(here("..", "Data", "Raw", "BioRaw.rds")) | get_sql$bio) {
   # Update raw bio data
   bioRaw <- LoadBioData(
-    db = db_conn, where = bioLoc, area_table = all_areas, XY = transectXY
+    db = database_info$herring_conn, where = database_info$bio_loc,
+    area_table = all_areas, XY = transectXY
   ) %>%
     filter(LocationCode %in% areas$LocationCode)
 } else { # Otherwise, use saved data
@@ -1073,28 +931,28 @@ LoadSpawnData <- function(
   cat("\tsurface...\n")
   # Access and calculate surface spawn
   surface <- calc_surf_index(
-    db = db_conn, where = whereSurf, areas = area_table, widths = barWidth,
-    years = yrRange, quiet = TRUE
+    db = database_info$herring_conn, where = database_info$surf_loc,
+    areas = area_table, widths = barWidth, years = yrRange, quiet = TRUE
   )
   # Progress message
   cat("\tmacrocystis...\n")
   # Access and calculate macrocystis spawn
   macrocystis <- calc_macro_index(
-    db = db_conn, where = whereMacro, areas = area_table, years = yrRange,
-    quiet = TRUE
+    db = database_info$herring_conn, where = database_info$macro_loc,
+    areas = area_table, years = yrRange, quiet = TRUE
   )
   # Progress message
   cat("\tunderstory...\n")
   # Access and calculate understory spawn
   understory <- calc_under_index(
-    db = db_conn, where = whereUnder, areas = area_table, years = yrRange,
-    quiet = TRUE
+    db = database_info$herring_conn, where = database_info$under_loc,
+    areas = area_table, years = yrRange, quiet = TRUE
   )
   # Update progress message
   cat("\ttotal... ")
   # Load the all spawn data
   allSpawn <- load_all_spawn(
-    db = db_conn, where = allLoc, areas = area_table, years = yrRange,
+    db = database_info$herring_conn, where = database_info$all_loc, areas = area_table, years = yrRange,
     ft2m = convFac$ft2m
   )
   # Combine the spawn types (by spawn number)
@@ -1201,8 +1059,8 @@ if(!file.exists(here("..", "Data", "Raw", "SpawnRaw.rds")) | get_sql$spawn) {
     stop("Set `region` to `All` to update spawn data.", call. = FALSE)
   # Update raw spawn data
   spawnRaw <- LoadSpawnData(
-    whereSurf = surfLoc, whereMacro = macroLoc, whereUnder = underLoc,
-    area_table = all_areas, XY = transectXY
+    whereSurf = database_info$surf_loc, whereMacro = database_info$macro_loc,
+    whereUnder = database_info$under_loc, area_table = all_areas, XY = transectXY
   ) %>%
     filter(LocationCode %in% areas$LocationCode)
 } else { # Otherwise, use saved data
