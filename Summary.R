@@ -107,7 +107,7 @@ options(dplyr.summarise.inform = FALSE, scipen = 50)
 
 # Select region(s): major (HG, PRD, CC, SoG, WCVI); minor (A27, A2W); special
 # (JS, A10); or all (All)
-if (!exists("region")) region <- "All"
+if (!exists("region")) region <- "WCVI"
 
 # Sections to include for sub-stock analyses
 Sec002 <- c(2)
@@ -159,10 +159,13 @@ send2sisca <- FALSE
 makeAnimation <- FALSE
 
 # Grab updated data from SQL databases (takes a few mins)
-get_sql <- list(catch = TRUE, bio = TRUE, spawn = TRUE)
+get_sql <- list(catch = FALSE, bio = FALSE, spawn = FALSE)
 
 # Show genetics samples
 do_genetics <- ifelse(region %in% c("CC", "SoG", "WCVI", "All"), TRUE, FALSE)
+
+# Update map for FSAR (English and French)
+update_fsar_map <- TRUE
 
 # # Open 64-bit R in a separate window (to make the animation)
 # system64 <- FALSE
@@ -537,7 +540,11 @@ shapes <- load_sections(sections = sections, areas = areas)
 # shapes <- LoadShapefiles(where = shapesLoc, a = areas)
 all_shapes <- load_sections(sections = sections, areas = all_areas)
 all_regions <- all_shapes$regions %>%
-  filter(SAR != -1)
+  filter(SAR != -1) %>%
+  st_make_valid()
+
+shapes$regions <- shapes$regions %>%
+  st_make_valid()
 
 # Bounding box (extent)
 reg_bbox <- shapes$regions %>%
@@ -3592,7 +3599,12 @@ ggsave(
 )
 
 # Section map for FSAR
-if(regionType == "major"){
+if(regionType == "major" & update_fsar_map){
+
+  label_ll_eng <- function(x) {
+    format(abs(x), nsmall = 1, scientific = FALSE)
+  }
+
   SectionMap <- BaseMap + 
     geom_sf(
       data = shapes$section, linewidth = 0.1, fill = "transparent",
@@ -3611,6 +3623,8 @@ if(regionType == "major"){
     ) +
     scale_fill_viridis(discrete = TRUE) +
     labs(fill = "Group") +
+    scale_x_continuous("Longitude (°W)", labels = label_ll_eng) +
+    scale_y_continuous("Latitude (°N)", labels = label_ll_eng) +
     theme(legend.position = c(0.01, 0.01), legend.justification = c(0, 0))
   
   if (!all(is.na(shapes$groups$Group)) & region %in% c("CC", "SoG", "All")) {
@@ -3633,17 +3647,18 @@ if(regionType == "major"){
     dpi = figRes
   )
   
-  # Translate N, S, E, and W
-  label_long <- function(x) {
-    ifelse(x < 0, paste0(abs(x), "°O"), 
-           ifelse(x > 0, paste0(x, "°E"), paste0(x, "°")))
+  label_ll_fra <- function(x) {
+    format(
+      abs(x), big.mark = " ", decimal.mark = ",", nsmall = 1,
+      scientific = FALSE
+    )
   }
 
   # French version
   SectionMapFr <- SectionMap +
     labs(fill = "Groupe") + 
-    scale_x_continuous("Longitude", labels = label_long)
-  
+    scale_x_continuous("Longitude (°O)", labels = label_ll_fra) +
+    scale_y_continuous("Latitude (°N)", labels = label_ll_fra)
   # Save French map
   ggsave(
     SectionMapFr, 
@@ -3653,6 +3668,7 @@ if(regionType == "major"){
     width = figWidth, height = ifelse(regName == "WCVI", 5, figWidth),
     dpi = figRes
   )
+  
 }
 
 # Show genetics sampling locations if requested
