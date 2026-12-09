@@ -107,7 +107,7 @@ options(dplyr.summarise.inform = FALSE, scipen = 50)
 
 # Select region(s): major (HG, PRD, CC, SoG, WCVI); minor (A27, A2W); special
 # (JS, A10); or all (All)
-if (!exists("region")) region <- "WCVI"
+if (!exists("region")) region <- "All"
 
 # Sections to include for sub-stock analyses
 Sec002 <- c(2)
@@ -159,13 +159,13 @@ send2sisca <- FALSE
 makeAnimation <- FALSE
 
 # Grab updated data from SQL databases (takes a few mins)
-get_sql <- list(catch = FALSE, bio = FALSE, spawn = FALSE)
+get_sql <- list(catch = TRUE, bio = TRUE, spawn = TRUE)
 
 # Show genetics samples
 do_genetics <- ifelse(region %in% c("CC", "SoG", "WCVI", "All"), TRUE, FALSE)
 
 # Update map for FSAR (English and French)
-update_fsar_map <- TRUE
+update_fsar_map <- FALSE
 
 # # Open 64-bit R in a separate window (to make the animation)
 # system64 <- FALSE
@@ -190,9 +190,6 @@ dirShape <- file.path(dir_data, "Polygons")
 
 # Location of privacy data
 dirPriv <- file.path(dir_data, "Privacy")
-
-# Load database connection details
-source("Database.R")
 
 # Input coordinate reference system
 inCRS <- "+proj=longlat +datum=WGS84 +no_defs +ellps=WGS84 +towgs84=0,0,0"
@@ -325,8 +322,8 @@ q <- tribble(
 
 # Load database connection details
 data(database_info)
-source("Database.R")
-database_info$herring_conn <- db_conn
+source("database.R")
+database_info$conn <- db_conn
 
 # File name for dive transect XY
 diveLoc <- list(
@@ -522,14 +519,12 @@ tGroup <- read_csv(
 
 # Load herring areas
 areas <- load_area_data(
-  db = database_info$herring_conn, where = database_info$area_loc,
-  reg = region, sec_sub = sectionSub, groups = tGroup
+  db = database_info, reg = region, sec_sub = sectionSub, groups = tGroup
 )
 
 # Load herring areas (all)
 all_areas <- load_area_data(
-  db = database_info$herring_conn, where = database_info$area_loc,
-  reg = "All", groups = tGroup, quiet = TRUE
+  db = database_info, reg = "All", groups = tGroup, quiet = TRUE
 )
 
 # Use herring sections from SpawnIndex package
@@ -598,28 +593,24 @@ reg_coast <- st_read(dsn = file.path("..", "Data", "Polygons"),
 #   st_crop(y = reg_bbox)
 
 # Load median widths to correct surface spawns
-barWidth <- load_width(
-  db = database_info$herring_conn, where = database_info$width_loc, a = areas
-)
+barWidth <- load_width(db = database_info, a = areas)
 
 # Load raw catch data, and some light wrangling
-LoadCatchData <- function(db, where, area_table) {
+LoadCatchData <- function(db, area_table) {
   # This function loads the tree types of herring catch data, drops unnecessary
   # rows and columns, and combines the data frames for the region(s) in
   # question.
   # Progress message
   cat("Loading catch data... ")
   # Establish database connection
-  cnn <- dbConnect(odbc::odbc(),
-                   driver = db$driver,
-                   server = db$server,
-                   database = db$database,
-                   uid = db$uid,
-                   pwd = db$pwd)
+  cnn <- dbConnect(
+    odbc::odbc(), driver = db$conn$driver, server = db$conn$server,
+    database = db$conn$database, uid = db$conn$uid, pwd = db$conn$pwd
+  )
   # SQL query
   sql_t <- paste(
-    "SELECT", paste(where$columns$tab_catch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$tab_catch, sep = ".")
+    "SELECT", paste(db$catch$columns$tab_catch, collapse = ", "),
+    "FROM", paste(db$catch$schema, db$catch$tables$tab_catch, sep = ".")
   )
   # Access the tCatch worksheet
   tCatch <- dbGetQuery(conn = cnn, statement = sql_t)
@@ -648,8 +639,8 @@ LoadCatchData <- function(db, where, area_table) {
     ungroup()
   # SQL query
   sql_h <- paste(
-    "SELECT", paste(where$columns$hail_catch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$hail_catch, sep = ".")
+    "SELECT", paste(db$catch$columns$hail_catch, collapse = ", "),
+    "FROM", paste(db$catch$schema, db$catch$tables$hail_catch, sep = ".")
   )
   # Access the hail worksheet
   hCatch <- dbGetQuery(conn = cnn, statement = sql_h)
@@ -670,8 +661,8 @@ LoadCatchData <- function(db, where, area_table) {
     ungroup()
   # SQL query
   sql_sok <- paste(
-    "SELECT", paste(where$columns$sok_catch, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$sok_catch, sep = ".")
+    "SELECT", paste(db$catch$columns$sok_catch, collapse = ", "),
+    "FROM", paste(db$catch$schema, db$catch$tables$sok_catch, sep = ".")
   )
   # Access the sok worksheet
   sokCatch <- dbGetQuery(conn = cnn, statement = sql_sok)
@@ -730,10 +721,7 @@ LoadCatchData <- function(db, where, area_table) {
 # Catch data: get updated data if old data is not present or if requested
 if(!file.exists(here("..", "Data", "Raw", "CatchRaw.rds")) | get_sql$catch) {
   # Update raw catch data
-  catchRaw <- LoadCatchData(
-    db = database_info$herring_conn, where = database_info$catch_loc,
-    area_table = all_areas
-  ) %>%
+  catchRaw <- LoadCatchData(db = database_info, area_table = all_areas) %>%
     filter(Section %in% areas$Section)
 } else { # Otherwise, use saved data
   # Load raw catch data
@@ -742,7 +730,7 @@ if(!file.exists(here("..", "Data", "Raw", "CatchRaw.rds")) | get_sql$catch) {
 } # End catch data
 
 # Load biological data, and some light wrangling
-LoadBioData <- function(db, where, area_table, XY) {
+LoadBioData <- function(db, area_table, XY) {
   # This function loads the herring biosample data: one table with general
   # sample information, and the other with fish measurements. Unnecessary
   # rows and columns are dropped. The output is a data frame of the two merged
@@ -750,16 +738,14 @@ LoadBioData <- function(db, where, area_table, XY) {
   # Progress message
   cat("Loading biosample data... ")
   # Establish database connection
-  cnn <- dbConnect(odbc::odbc(),
-                   driver = db$driver,
-                   server = db$server,
-                   database = db$database,
-                   uid = db$uid,
-                   pwd = db$pwd)
+  cnn <- dbConnect(
+    odbc::odbc(), driver = db$conn$driver, server = db$conn$server,
+    database = db$conn$database, uid = db$conn$uid, pwd = db$conn$pwd
+  )
   # SQL query
   sql_s <- paste(
-    "SELECT", paste(where$columns$sample, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$samples, sep = ".")
+    "SELECT", paste(db$bio$columns$sample, collapse = ", "),
+    "FROM", paste(db$bio$schema, db$bio$tables$samples, sep = ".")
   )
   # Access the sample worksheet
   sampleDat <- dbGetQuery(conn = cnn, statement = sql_s)
@@ -804,8 +790,8 @@ LoadBioData <- function(db, where, area_table, XY) {
     as_tibble()
   # SQL query
   sql_f <- paste(
-    "SELECT", paste(where$columns$fish, collapse = ", "),
-    "FROM", paste(where$schema, where$tables$fish, sep = ".")
+    "SELECT", paste(db$bio$columns$fish, collapse = ", "),
+    "FROM", paste(db$bio$schema, db$bio$tables$fish, sep = ".")
   )
   # Access the fish worksheet
   fish <- dbGetQuery(conn = cnn, statement = sql_f)
@@ -914,8 +900,7 @@ LoadBioData <- function(db, where, area_table, XY) {
 if(!file.exists(here("..", "Data", "Raw", "BioRaw.rds")) | get_sql$bio) {
   # Update raw bio data
   bioRaw <- LoadBioData(
-    db = database_info$herring_conn, where = database_info$bio_loc,
-    area_table = all_areas, XY = transectXY
+    db = database_info, area_table = all_areas, XY = transectXY
   ) %>%
     filter(LocationCode %in% areas$LocationCode)
 } else { # Otherwise, use saved data
@@ -938,28 +923,26 @@ LoadSpawnData <- function(
   cat("\tsurface...\n")
   # Access and calculate surface spawn
   surface <- calc_surf_index(
-    db = database_info$herring_conn, where = database_info$surf_loc,
-    areas = area_table, widths = barWidth, years = yrRange, quiet = TRUE
+    db = database_info, areas = area_table, widths = barWidth, years = yrRange,
+    quiet = TRUE
   )
   # Progress message
   cat("\tmacrocystis...\n")
   # Access and calculate macrocystis spawn
   macrocystis <- calc_macro_index(
-    db = database_info$herring_conn, where = database_info$macro_loc,
-    areas = area_table, years = yrRange, quiet = TRUE
+    db = database_info, areas = area_table, years = yrRange, quiet = TRUE
   )
   # Progress message
   cat("\tunderstory...\n")
   # Access and calculate understory spawn
   understory <- calc_under_index(
-    db = database_info$herring_conn, where = database_info$under_loc,
-    areas = area_table, years = yrRange, quiet = TRUE
+    db = database_info, areas = area_table, years = yrRange, quiet = TRUE
   )
   # Update progress message
   cat("\ttotal... ")
   # Load the all spawn data
   allSpawn <- load_all_spawn(
-    db = database_info$herring_conn, where = database_info$all_loc, areas = area_table, years = yrRange,
+    db = database_info, areas = area_table, years = yrRange, 
     ft2m = convFac$ft2m
   )
   # Combine the spawn types (by spawn number)
